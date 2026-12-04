@@ -1,0 +1,26 @@
+{
+  "version": "1.1.0",
+  "apks": [
+    {
+      "file": "EvaDocs-1.1.0.apk",
+      "package": "app.evadocs.android",
+      "version_code": "11",
+      "version": "1.1.0",
+      "sha256": "d8485893377775f6ab6f75f348426e5c0704dd73793e2402fda374d40c3b7eb2",
+      "bytes": 4294389,
+      "debuggable": false,
+      "emulator_launch": true,
+      "signature_verified": true,
+      "certificate_sha256": "23181033f6f9f79dd03451e8ad85f8d026a920f582cfb8f9a142ab38d26e20b8"
+    }
+  ],
+  "min_android": "8.0",
+  "min_sdk": 26,
+  "source_archive": "EvaDocs-1.1.0-source.zip",
+  "source_sha256": "281fa5d9e171825a61c658fcab20e6f690044574a10f0bbc2f569d6eb42f9403",
+  "source_secret_pattern_scan": "no matches",
+  "unit_tests": 39,
+  "node_test_scenarios": null,
+  "physical_phone_tested": false,
+  "signing_keys_in_source": false
+}

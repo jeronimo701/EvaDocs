@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'app.evadocs.android'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'app.evadocs.android'
+  minSdk 26
+  targetSdk 34
+  versionCode 11
+  versionName '1.1.0'
+  resValue 'string', 'release_version', versionName
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+ implementation 'androidx.window:window-java:1.5.1'
+ implementation 'androidx.core:core:1.15.0'
+ testImplementation 'junit:junit:4.13.2'
+}
+android {
+ packaging { resources { excludes += ['META-INF/DEPENDENCIES'] } }
+}
