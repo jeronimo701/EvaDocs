@@ -12,7 +12,7 @@ public class DocumentFormatTest {
   assertEquals("xlsx",DocumentFormat.detect(null,"42","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/octet-stream"));
  }
  @Test public void specificProviderTypeAndMimeParametersAreSupported() {
-  assertEquals("text",DocumentFormat.detect(null,"42","application/octet-stream"," Text/CSV; charset=utf-8 "));
+  assertEquals("csv",DocumentFormat.detect(null,"42","application/octet-stream"," Text/CSV; charset=utf-8 "));
  }
  @Test public void unsupportedFormatsAreNotDocuments() {
   assertEquals("",DocumentFormat.detect("a.odt","42","application/vnd.oasis.opendocument.text","application/octet-stream"));

@@ -61,6 +61,9 @@ public class MainActivity extends Activity {
     final List<TextPart> textParts=new ArrayList<>();
     List<DocImage> docImages=java.util.Collections.emptyList();
     Bitmap standalone;
+    MarkdownPreview.Result markdown;
+    ComicsArchive comics;
+    private int comicRequest;
     int pdfFit=PdfGeometry.FIT_WIDTH;
     boolean pdfFullscreen;
     static final class DocImage {
@@ -68,8 +71,8 @@ public class MainActivity extends Activity {
         DocImage(int offset,Bitmap bitmap){this.offset=offset;this.bitmap=bitmap;}
     }
     static final class TextPart {
-        final TextView view;final int first,last;
-        TextPart(TextView v,int start,int end){view=v;first=start;last=end;}
+        final TextView view;final int first,last;final CharSequence display;
+        TextPart(TextView v,int start,int end,CharSequence display){view=v;first=start;last=end;this.display=display;}
     }
     String searchTerm = "";
     int searchCursor;
@@ -514,7 +517,7 @@ public class MainActivity extends Activity {
     private void open(Uri uri,boolean reset,String intentMime){open(uri,reset,intentMime,0);}
     private void open(Uri uri,boolean reset,String intentMime,int grantFlags){
         selectedMime=intentMime;
-        selected=uri;plain=null;docImages=java.util.Collections.emptyList();standalone=null;name="Документ";kind="";
+        selected=uri;plain=null;markdown=null;docImages=java.util.Collections.emptyList();standalone=null;name="Документ";kind="";
         if(reset){zoom=1f;savedPage=0;nextScroll=0f;searchTerm="";searchCursor=0;pdfFit=PdfGeometry.FIT_WIDTH;pdfFullscreen=false;}
         int token=++generation;
         current="loading";shell("Открываю…");
@@ -533,11 +536,17 @@ public class MainActivity extends Activity {
                 String k=DocumentFormat.detect(display,segment,intentMime,local ? null : providerMime(uri));
                 if(k.equals("legacy"))throw new IOException("Старый .doc или .xls не поддерживается. Нужен .docx или .xlsx.");
                 if(k.isEmpty())throw new IOException("Поддерживаются PDF, DOCX, XLSX, TXT и Markdown.");
-                String data=null; int pages=0; Bitmap image=null; List<DocImage> pictures=java.util.Collections.emptyList();
+                String data=null; MarkdownPreview.Result rendered=null; int pages=0; Bitmap image=null; List<DocImage> pictures=java.util.Collections.emptyList();
                 long pixelLimit=Math.min(9_000_000L,Math.max(1_000_000L,Runtime.getRuntime().maxMemory()/32));
                 try(InputStream in=local ? new FileInputStream(file) : getContentResolver().openInputStream(uri)){
                     if(in==null)throw new IOException("Хранилище не выдало файл.");
                     if(k.equals("text"))data=Office.decode(Office.bounded(in,Office.TEXT_MAX));
+                    else if(k.equals("markdown")){
+                        try{rendered=MarkdownPreview.parse(Office.decode(Office.bounded(in,Office.TEXT_MAX)));}
+                        catch(IllegalArgumentException e){throw new IOException(e.getMessage(),e);}
+                        data=rendered.text;
+                    }else if(k.equals("csv"))data=CsvPreview.render(Office.decode(Office.bounded(in,Office.TEXT_MAX)));
+                    else if(k.equals("fb2"))data=BookPreview.fb2(in);
                     else if(k.equals("raster")){
                         byte[] bytes=Office.bounded(in,WordDocument.MAX_IMAGE);
                         image=decodeRaster(bytes,pixelLimit);
@@ -556,6 +565,12 @@ public class MainActivity extends Activity {
                             ParcelFileDescriptor fd=ParcelFileDescriptor.open(staged,ParcelFileDescriptor.MODE_READ_ONLY);
                             try{renderer=new PdfRenderer(fd);}catch(Exception e){try{fd.close();}catch(Exception ignored){}throw new IOException("PDF повреждён или защищён паролем.",e);}
                             pages=renderer.getPageCount();if(pages<1)throw new IOException("В PDF нет страниц.");
+                        }else if(k.equals("cbz")||k.equals("cbr")){
+                            comics=ComicsArchive.open(staged,k);
+                            pages=comics.count();
+                        }else if(k.equals("epub")){
+                            data=BookPreview.epub(staged);
+                            staged.delete();staged=null;
                         }else{
                             if(k.equals("docx")){
                                 WordDocument document=WordDocument.read(staged,true);
@@ -581,9 +596,9 @@ public class MainActivity extends Activity {
                         }
                     }
                 }
-                final String d=data;final int pc=pages;final Bitmap openedImage=image;final List<DocImage> openedPictures=pictures;
+                final String d=data;final MarkdownPreview.Result preview=rendered;final int pc=pages;final Bitmap openedImage=image;final List<DocImage> openedPictures=pictures;
                 deliver(token,()->{
-                    name=l;kind=k;plain=d;standalone=openedImage;docImages=openedPictures;count=pc;page=Math.max(0,Math.min(savedPage,count-1));
+                    name=l;kind=k;plain=d;markdown=preview;standalone=openedImage;docImages=openedPictures;count=pc;page=Math.max(0,Math.min(savedPage,count-1));
                     if(reset)rememberDocument(uri,l,intentMime,grantFlags);
                     reader();
                 });
@@ -597,6 +612,7 @@ public class MainActivity extends Activity {
     }
     private void deliver(int token,Runnable r){runOnUiThread(()->{if(!dead&&generation==token)r.run();});}
     private void closeFile(){
+        if(comics!=null){try{comics.close();}catch(Exception ignored){}comics=null;}
         if(renderer!=null){try{renderer.close();}catch(Exception ignored){}renderer=null;}
         if(staged!=null){staged.delete();staged=null;}
     }
@@ -616,10 +632,44 @@ public class MainActivity extends Activity {
     }
     private void addTextPart(LinearLayout parent,int start,int end){
         if(plain==null||start>=end)return;
-        TextView t=text(plain.substring(start,end),16,INK,regular);
+        boolean grid=kind.equals("csv");
+        String value=plain.substring(start,end);
+        if(!grid)value=value.replace('\u00a0',' ').replace('\u202f',' ').replace('\u2007',' ');
+        android.text.SpannableString style=new android.text.SpannableString(value);
+        if(markdown!=null)for(MarkdownPreview.Mark m:markdown.marks){
+            int a=Math.max(start,m.start)-start, b=Math.min(end,m.end)-start;
+            if(a<0||b<=a)continue;
+            switch(m.kind){
+                case BOLD: case HEADING:
+                    style.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),a,b,33);break;
+                case ITALIC:style.setSpan(new android.text.style.StyleSpan(Typeface.ITALIC),a,b,33);break;
+                case STRIKE:style.setSpan(new android.text.style.StrikethroughSpan(),a,b,33);break;
+                case CODE:
+                    style.setSpan(new android.text.style.TypefaceSpan("monospace"),a,b,33);
+                    style.setSpan(new android.text.style.BackgroundColorSpan(LILAC),a,b,33);break;
+                case QUOTE:case LINK:
+                    style.setSpan(new android.text.style.ForegroundColorSpan(PURPLE),a,b,33);break;
+            }
+            if(m.kind==MarkdownPreview.Kind.HEADING)style.setSpan(new android.text.style.RelativeSizeSpan(1.28f),a,b,33);
+            if(m.kind==MarkdownPreview.Kind.LINK)style.setSpan(new android.text.style.UnderlineSpan(),a,b,33);
+        }
+        TextView t=text("",grid?14:16,INK,grid?Typeface.MONOSPACE:regular);
+        t.setText(style,TextView.BufferType.SPANNABLE);
         t.setTextIsSelectable(true);t.setLineSpacing(dp(3),1);
-        parent.addView(t,new LinearLayout.LayoutParams(-1,-2));
-        textParts.add(new TextPart(t,start,end));
+        t.setSingleLine(false);
+        t.setHorizontallyScrolling(grid);
+        t.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        t.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        if(android.os.Build.VERSION.SDK_INT>=33){
+            t.setLineBreakStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_STYLE_NORMAL);
+            t.setLineBreakWordStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_NONE);
+        }
+        if(grid){
+            HorizontalScrollView h=new HorizontalScrollView(this);h.setFillViewport(true);
+            h.addView(t,new FrameLayout.LayoutParams(-2,-2));
+            parent.addView(h,new LinearLayout.LayoutParams(-1,-2));
+        }else parent.addView(t,new LinearLayout.LayoutParams(-1,-2));
+        textParts.add(new TextPart(t,start,end,style));
     }
     private void addPicture(LinearLayout content,Bitmap bitmap,String label){
         if(bitmap==null){
@@ -664,6 +714,7 @@ public class MainActivity extends Activity {
     }
     private void reader(){
         current="reader";pdfFrame=null;status=null;shell(name);
+        if(kind.equals("cbz")||kind.equals("cbr")){comicReader();return;}
         if(kind.equals("pdf")&&pdfFullscreen){
             PdfTouchFrame display=new PdfTouchFrame(this,this::changePage);
             body.addView(display,new LinearLayout.LayoutParams(-1,0,1));
@@ -674,6 +725,9 @@ public class MainActivity extends Activity {
             ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
             LinearLayout content=column();content.setPadding(dp(16),dp(12),dp(16),dp(18));content.setBackground(box(PAPER,20));
             String annotation=kind.equals("raster")?"Изображение • нажми, чтобы увеличить":kind.equals("docx")?"Текст и встроенные изображения Word; без точной вёрстки":kind.equals("xlsx")?"Значения ячеек без пересчёта формул":"Текст • UTF‑8";
+            if(kind.equals("markdown"))annotation="Markdown · просмотр";
+            else if(kind.equals("csv"))annotation="CSV · прокрутка по столбцам";
+            else if(kind.equals("epub")||kind.equals("fb2"))annotation=kind.toUpperCase(Locale.ROOT)+" · текстовый просмотр";
             content.addView(text(annotation,13,MUTED,medium));gap(content,12);
             if(kind.equals("raster"))addPicture(content,standalone,name);
             else if(plain==null||plain.isEmpty())content.addView(text("Пустой документ",16,INK,regular));
@@ -700,6 +754,37 @@ public class MainActivity extends Activity {
         else pageControls();
         PdfTouchFrame display=new PdfTouchFrame(this,this::changePage);body.addView(display,new LinearLayout.LayoutParams(-1,0,1));
         watchPdf(display);
+    }
+    private void comicReader(){
+        LinearLayout controls=row();
+        addPdfButton(controls,"‹","Предыдущая страница",false,()->changeComic(-1));
+        TextView index=text((page+1)+" / "+count,14,INK,medium);
+        index.setGravity(Gravity.CENTER);controls.addView(index,new LinearLayout.LayoutParams(0,-2,1));
+        addPdfButton(controls,"›","Следующая страница",false,()->changeComic(1));
+        body.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+        FrameLayout viewport=new FrameLayout(this);
+        body.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
+        TextView busy=text("Открываю страницу…",16,MUTED,regular);
+        busy.setGravity(Gravity.CENTER);viewport.addView(busy,new FrameLayout.LayoutParams(-1,-1));
+        int token=generation,request=++comicRequest,num=page;
+        worker.execute(()->{
+            if(dead||token!=generation||request!=comicRequest||comics==null)return;
+            try{
+                Bitmap image=decodeRaster(comics.page(num),Math.min(8_000_000L,Math.max(1_000_000L,Runtime.getRuntime().maxMemory()/32)));
+                if(image==null)throw new IOException("Не удалось открыть страницу комикса.");
+                runOnUiThread(()->{
+                    if(dead||generation!=token||comicRequest!=request||!viewport.isAttachedToWindow()){image.recycle();return;}
+                    PinchRasterView panel=new PinchRasterView(this,image);
+                    panel.setContentDescription("Страница комикса "+(num+1));
+                    viewport.removeAllViews();viewport.addView(panel,new FrameLayout.LayoutParams(-1,-1));
+                });
+            }catch(Exception e){deliver(token,()->{if(comicRequest==request)busy.setText("Не удалось открыть эту страницу. Можно перелистнуть.");});}
+        });
+    }
+    private void changeComic(int delta){
+        int target=page+delta;
+        if(target<0||target>=count)return;
+        page=target;reader();
     }
     private void addPdfButton(LinearLayout row,String label,String description,boolean active,Runnable action){
         TextView control=button(label,active,action);
@@ -893,8 +978,8 @@ public class MainActivity extends Activity {
                 searchCursor=at+q.length();
                 final int offset=at;
                 for(TextPart part:textParts){
-                    if(at>=part.last||searchCursor<=part.first){part.view.setText(plain.substring(part.first,part.last));continue;}
-                    android.text.SpannableString highlighted=new android.text.SpannableString(plain.substring(part.first,part.last));
+                    if(at>=part.last||searchCursor<=part.first){part.view.setText(part.display,TextView.BufferType.SPANNABLE);continue;}
+                    android.text.SpannableString highlighted=new android.text.SpannableString(part.display);
                     highlighted.setSpan(new android.text.style.BackgroundColorSpan(0xff66468f),
                         Math.max(at,part.first)-part.first,Math.min(searchCursor,part.last)-part.first,33);
                     part.view.setText(highlighted,TextView.BufferType.SPANNABLE);
@@ -904,7 +989,9 @@ public class MainActivity extends Activity {
                         android.text.Layout layout=target.getLayout();
                         if(layout!=null&&view==readerScroll){
                             int n=layout.getLineForOffset(offset-part.first);
-                            view.smoothScrollTo(0,target.getTop()+layout.getLineTop(n)-dp(12));
+                            Rect bounds=new Rect(0,layout.getLineTop(n),1,layout.getLineBottom(n));
+                            view.offsetDescendantRectToMyCoords(target,bounds);
+                            view.smoothScrollTo(0,bounds.top-dp(12));
                         }
                     });
                 }
@@ -927,7 +1014,7 @@ public class MainActivity extends Activity {
         words.addView(text(getString(R.string.release_version),12,PURPLE,medium));gap(words,12);
         words.addView(text("Небольшой офлайн-просмотрщик документов.",16,INK,medium));
         gap(words,8);
-        words.addView(text("PDF, Word, Excel, текст и Markdown. Файлы не редактируются.",14,MUTED,regular));
+        words.addView(text("Для чтения документов, книг и комиксов. Исходные файлы не изменяются.",14,MUTED,regular));
         card.addView(words,new LinearLayout.LayoutParams(0,-2,1));
         ImageView eva=new ImageView(this);
         eva.setImageResource(R.drawable.eva_full);eva.setAdjustViewBounds(true);
@@ -958,6 +1045,24 @@ public class MainActivity extends Activity {
             scroll.post(()->scroll.smoothScrollTo(0,bubble.getBottom()));
         });
         gap(c,14);
+        LinearLayout formats=column();
+        formats.setPadding(dp(14),dp(16),dp(14),dp(16));formats.setBackground(box(PAPER,22));
+        formats.addView(text("Поддерживаемые форматы",20,INK,bold));gap(formats,14);
+        String[][] groups={
+            {"Документы", "PDF · Word (DOCX)"},
+            {"Таблицы", "Excel (XLSX) · CSV"},
+            {"Текст и Markdown", "MD / MARKDOWN · TXT · LOG · INI · JSON"},
+            {"Книги", "EPUB без DRM · FB2 — текст без иллюстраций"},
+            {"Изображения", "PNG · JPG / JPEG · WebP"},
+            {"Комиксы и архивы", "CBZ / CBR · ZIP / RAR с изображениями"}
+        };
+        for(String[] group:groups){
+            formats.addView(text(group[0],16,INK,medium));gap(formats,3);
+            formats.addView(text(group[1],14,MUTED,regular));gap(formats,12);
+        }
+        formats.addView(text("Только просмотр. DOC, XLS, DjVu и EPUB с DRM не поддерживаются. "
+            +"Вёрстка DOCX может отличаться от Word; формулы XLSX не пересчитываются.",13,MUTED,regular));
+        c.addView(formats,new LinearLayout.LayoutParams(-1,-2));gap(c,14);
         c.addView(text("Шрифт Ubuntu · Ubuntu Font Licence 1.0",12,MUTED,regular));
     }
     private void resetExitBack(){
@@ -980,7 +1085,7 @@ public class MainActivity extends Activity {
             if(selected!=null&&!kind.isEmpty())reader();else home(null);
         } else if(!current.equals("home")){
             resetExitBack();
-            generation++;selected=null;plain=null;docImages=java.util.Collections.emptyList();standalone=null;
+            generation++;selected=null;plain=null;markdown=null;docImages=java.util.Collections.emptyList();standalone=null;
             worker.execute(this::closeFile);home(null);
         } else if(showingWide&&embeddedBrowser!=null&&embeddedBrowser.navigateBack()){
             resetExitBack();

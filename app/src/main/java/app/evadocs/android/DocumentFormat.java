@@ -18,8 +18,14 @@ final class DocumentFormat {
         if(n.endsWith(".pdf"))return "pdf";
         if(n.endsWith(".docx"))return "docx";
         if(n.endsWith(".xlsx"))return "xlsx";
+        if(n.endsWith(".md")||n.endsWith(".markdown"))return "markdown";
+        if(n.endsWith(".csv"))return "csv";
+        if(n.endsWith(".epub"))return "epub";
+        if(n.endsWith(".fb2"))return "fb2";
+        if(n.endsWith(".cbz")||n.endsWith(".zip"))return "cbz";
+        if(n.endsWith(".cbr")||n.endsWith(".rar"))return "cbr";
         if(n.matches(".*\\.(png|jpe?g|webp)$"))return "raster";
-        if(n.matches(".*\\.(txt|md|markdown|log|csv|ini|json)$"))return "text";
+        if(n.matches(".*\\.(txt|log|ini|json)$"))return "text";
         return "";
     }
     private static String byMime(String value){
@@ -31,7 +37,13 @@ final class DocumentFormat {
             case "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx";
             case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx";
             case "image/png","image/jpeg","image/webp" -> "raster";
-            case "text/plain","text/markdown","text/x-markdown","text/csv","application/csv","application/json","text/x-log","text/x-ini" -> "text";
+            case "text/markdown","text/x-markdown" -> "markdown";
+            case "text/csv","application/csv" -> "csv";
+            case "application/epub+zip" -> "epub";
+            case "application/x-fictionbook+xml","application/fb2+xml" -> "fb2";
+            case "application/zip","application/x-zip-compressed","application/vnd.comicbook+zip","application/x-cbz" -> "cbz";
+            case "application/vnd.rar","application/x-rar-compressed","application/vnd.comicbook-rar","application/x-cbr" -> "cbr";
+            case "text/plain","application/json","text/x-log","text/x-ini" -> "text";
             default -> "";
         };
     }

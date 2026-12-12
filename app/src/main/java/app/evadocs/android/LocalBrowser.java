@@ -31,7 +31,12 @@ import java.util.function.Consumer;
 
 final class LocalBrowser {
     static final int STORAGE_PERMISSION_REQUEST=5032;
-    private static final String[] TYPES={"Все","PDF","Word","Excel","Текст","Картинки"};
+    private static final String[] TYPES={"Все","Текст","Таблицы","Книги","Изображения","Архивы"};
+    private static final String[][] FORMATS={
+        {}, {"Все", "Word (DOCX)", "PDF", "Markdown", "TXT", "LOG", "INI", "JSON"},
+        {"Все", "Excel (XLSX)", "CSV"}, {"Все", "EPUB", "FB2"},
+        {"Все", "PNG", "JPEG", "WebP"}, {"Все", "CBZ", "CBR", "ZIP", "RAR"}
+    };
     private static final int BG=0xff21172f, CARD=0xff302342, INK=0xfff8efff, SUB=0xffcbb9d9, ACCENT=0xff694396;
     private final Activity a;
     private final Consumer<File> selected;
@@ -43,7 +48,8 @@ final class LocalBrowser {
     private final Typeface regular,medium;
     private Root root;
     private File directory;
-    private int filter=0, generation=0;
+    private int filter=0, format=0, generation=0;
+    private HorizontalScrollView formatsStrip;
     private TextView crumb,note,up;
     private ListView list;
     private LinearLayout permission;
@@ -170,9 +176,9 @@ final class LocalBrowser {
         LinearLayout buttons=row();TextView[] filters=new TextView[TYPES.length];
         for(int n=0;n<TYPES.length;n++){
             final int k=n;TextView tab=button(TYPES[n],()->{
-                if(filter==k)return;filter=k;
+                if(filter==k)return;filter=k;format=0;
                 for(int i=0;i<filters.length;i++){filters[i].setBackground(bg(i==filter?ACCENT:CARD,12));filters[i].setSelected(i==filter);}
-                load();
+                updateFormats();load();
             });
             tab.setBackground(bg(n==filter?ACCENT:CARD,12));tab.setSelected(n==filter);filters[n]=tab;
             LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-2,-2);mp.setMarginEnd(dp(5));buttons.addView(tab,mp);
@@ -182,6 +188,10 @@ final class LocalBrowser {
         filterSize.topMargin=dp(10);
         filterSize.bottomMargin=dp(4);
         panel.addView(strip,filterSize);
+        formatsStrip=new HorizontalScrollView(a);formatsStrip.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams subSize=new LinearLayout.LayoutParams(-1,-2);
+        subSize.topMargin=dp(3);subSize.bottomMargin=dp(4);
+        panel.addView(formatsStrip,subSize);updateFormats();
         permission=col();permission.setPadding(0,dp(5),0,dp(5));
         {
             String info=Build.VERSION.SDK_INT==29?"В Android 10 доступны папка EvaDocs и «Открыть в EvaDocs» из другого приложения.":
@@ -195,6 +205,29 @@ final class LocalBrowser {
         list=new ListView(a);list.setDivider(new ColorDrawable(BG));list.setDividerHeight(dp(2));
         list.setClipToPadding(false);
         panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+    }
+    private void updateFormats(){
+        formatsStrip.removeAllViews();
+        formatsStrip.setVisibility(filter==BrowserRules.ALL?View.GONE:View.VISIBLE);
+        if(filter==BrowserRules.ALL)return;
+        LinearLayout buttons=row();
+        String[] names=FORMATS[filter];TextView[] tabs=new TextView[names.length];
+        for(int n=0;n<names.length;n++){
+            final int k=n;TextView tab=button(names[n],()->{
+                if(format==k)return;format=k;
+                for(int i=0;i<tabs.length;i++){tabs[i].setBackground(bg(i==format?ACCENT:CARD,12));tabs[i].setSelected(i==format);}
+                load();
+            });
+            tab.setBackground(bg(n==format?ACCENT:CARD,12));tab.setSelected(n==format);
+            tab.setContentDescription("Формат: "+names[n]);tabs[n]=tab;
+            LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-2,-2);size.setMarginEnd(dp(5));buttons.addView(tab,size);
+        }
+        formatsStrip.addView(buttons);formatsStrip.scrollTo(0,0);
+    }
+    private String filterHint(){
+        if(filter==BrowserRules.ARCHIVES)return "CBZ/CBR и ZIP/RAR — архивы с изображениями.";
+        if(filter==BrowserRules.BOOKS)return "EPUB без DRM и FB2 — текст без иллюстраций.";
+        return "";
     }
     private void open(){
         mountRoots();
@@ -229,11 +262,12 @@ final class LocalBrowser {
         final int token=++generation;
         final Root theRoot=root;
         final File at=directory;
-        final int f=filter;
+        final int f=filter, sub=format;
+        permission.setVisibility(!wasGranted&&(theRoot==null||theRoot.external)?View.VISIBLE:View.GONE);
         up.setVisibility(root!=null?View.VISIBLE:View.GONE);
         if(theRoot==null){
             crumb.setText("Папки");
-            note.setText("Выбери папку, затем документ.");
+            note.setText("Выбери папку, затем документ."+(filterHint().isEmpty()?"":"\n"+filterHint()));
             List<BrowserRules.Entry> items=new ArrayList<>();
             for(Root c:roots)items.add(new BrowserRules.Entry(c.at,c.title,true));
             setRows(items,index->{root=roots.get(index);directory=root.at;load();});
@@ -246,10 +280,11 @@ final class LocalBrowser {
         setRows(new ArrayList<>(),i->{});
         io.execute(()->{
             try{
-                final BrowserRules.Result r=BrowserRules.entries(theRoot.at,theRoot.storage,at,theRoot.external,f);
+                final BrowserRules.Result r=BrowserRules.entries(theRoot.at,theRoot.storage,at,theRoot.external,f,sub);
                 a.runOnUiThread(()->{
                     if(closed||generation!=token)return;
-                    note.setText(r.capped?"Показана часть большой папки.":r.items.isEmpty()?"Нет файлов выбранного типа.":"");
+                    String hint=filterHint();
+                    note.setText(r.capped?"Показана часть большой папки.":r.items.isEmpty()?"Нет файлов выбранного типа.":hint);
                     setRows(r.items,index->{
                         BrowserRules.Entry item=r.items.get(index);
                         if(item.dir){directory=item.file;load();}
@@ -257,7 +292,7 @@ final class LocalBrowser {
                             if(theRoot.external&&!hasSharedAccess()){note.setText("Доступ отозван. Закрой и снова открой «Файлы».");return;}
                             try{
                                 File safe=BrowserRules.checked(theRoot.at,theRoot.storage,item.file,theRoot.external);
-                                if(!safe.isFile()||!safe.canRead()||!BrowserRules.matches(safe.getName(),f))throw new IOException();
+                                if(!safe.isFile()||!safe.canRead()||!BrowserRules.matches(safe.getName(),f,sub))throw new IOException();
                                 if(dialog!=null)dialog.dismiss();
                                 selected.accept(safe);
                             }catch(IOException e){note.setText("Файл больше недоступен.");}

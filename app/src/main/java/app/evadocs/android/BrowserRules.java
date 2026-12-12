@@ -7,6 +7,12 @@ import java.util.*;
 
 final class BrowserRules {
     static final int MAX_SCAN=3000, MAX_RESULTS=400;
+    static final int ALL=0, TEXT=1, TABLES=2, BOOKS=3, IMAGES=4, ARCHIVES=5;
+    private static final String[][] FORMATS={
+        {}, {"", "docx", "pdf", "md", "txt", "log", "ini", "json"},
+        {"", "xlsx", "csv"}, {"", "epub", "fb2"},
+        {"", "png", "jpg", "webp"}, {"", "cbz", "cbr", "zip", "rar"}
+    };
     static final class Entry {
         final File file;final String title;final boolean dir;
         Entry(File f,String n,boolean d){file=f;title=n;dir=d;}
@@ -17,18 +23,28 @@ final class BrowserRules {
     }
     static int category(String name){
         switch(name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT)){
-            case "pdf":return 1;
-            case "docx":return 2;
-            case "xlsx":return 3;
-            case "txt":case "md":case "markdown":case "log":case "csv":case "ini":case "json":return 4;
-            case "jpg":case "jpeg":case "png":case "webp":return 5;
+            case "pdf":case "docx":case "txt":case "md":case "markdown":case "log":case "ini":case "json":return TEXT;
+            case "xlsx":case "csv":return TABLES;
+            case "epub":case "fb2":return BOOKS;
+            case "jpg":case "jpeg":case "png":case "webp":return IMAGES;
+            case "cbz":case "cbr":case "zip":case "rar":return ARCHIVES;
             default:return -1;
         }
     }
     static boolean matches(String name,int filter){
+        return matches(name,filter,0);
+    }
+    static boolean matches(String name,int filter,int format){
         if(name.indexOf('.')<0||name.startsWith("."))return false;
         int k=category(name);
-        return k>0&&(filter==0||k==filter);
+        if(k<1||filter<ALL||filter>ARCHIVES||format<0)return false;
+        if(filter==ALL)return format==0;
+        if(k!=filter||format>=FORMATS[filter].length)return false;
+        if(format==0)return true;
+        String ext=name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
+        if(ext.equals("markdown"))ext="md";
+        if(ext.equals("jpeg"))ext="jpg";
+        return ext.equals(FORMATS[filter][format]);
     }
     private static void rejectAndroid(Path volume,Path path)throws IOException{
         if(!path.startsWith(volume))throw new IOException("Outside storage");
@@ -50,6 +66,9 @@ final class BrowserRules {
         return file;
     }
     static Result entries(File root,File storage,File at,boolean external,int filter)throws IOException{
+        return entries(root,storage,at,external,filter,0);
+    }
+    static Result entries(File root,File storage,File at,boolean external,int filter,int format)throws IOException{
         File allowed=checked(root,storage,at,external);
         if(!allowed.isDirectory()||!allowed.canRead())throw new IOException("Unreadable directory");
         List<Entry> list=new ArrayList<>();
@@ -63,7 +82,7 @@ final class BrowserRules {
                 File f;
                 try{f=checked(root,storage,path.toFile(),external);}catch(IOException e){continue;}
                 boolean dir=Files.isDirectory(f.toPath(),LinkOption.NOFOLLOW_LINKS);
-                if(!dir&&(!matches(name,filter)||!Files.isRegularFile(f.toPath(),LinkOption.NOFOLLOW_LINKS)))continue;
+                if(!dir&&(!matches(name,filter,format)||!Files.isRegularFile(f.toPath(),LinkOption.NOFOLLOW_LINKS)))continue;
                 if(list.size()==MAX_RESULTS){capped=true;break;}
                 list.add(new Entry(f,name,dir));
             }

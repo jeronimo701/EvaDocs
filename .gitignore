@@ -11,3 +11,10 @@ local.properties
 __pycache__/
 
 .kotlin/
+
+*.p12
+*.dpapi
+*.idsig
+/qa/**
+!/qa/test-libs/
+!/qa/test-libs/*.jar
