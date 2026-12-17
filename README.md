@@ -1,10 +1,14 @@
-![EvaDocs](docs/banner.png)
+![EvaDocs](docs/banner.svg)
 
-# EvaDocs 1.1.2
+# EvaDocs
+
+[**Скачать последнюю версию**](https://github.com/jeronimo701/EvaDocs/releases/latest) · [Все выпуски](https://github.com/jeronimo701/EvaDocs/releases)
+
+[![Добавить в Obtainium](docs/add-to-obtainium.svg)](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2Fjeronimo701%2FEvaDocs)
+
+Для автоматических обновлений установите [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest), затем нажмите кнопку выше и подтвердите добавление приложения.
 
 Офлайн-просмотрщик документов, книг, комиксов и изображений для Android. Откройте файл во встроенном браузере, через системный выбор или меню «Открыть с помощью» другого приложения.
-
-**[Скачать APK 1.1.2](https://github.com/jeronimo701/EvaDocs/releases/download/v1.1.2/EvaDocs-1.1.2.apk)** · [Релиз](https://github.com/jeronimo701/EvaDocs/releases/tag/v1.1.2) · [Исходники ZIP](https://github.com/jeronimo701/EvaDocs/releases/download/v1.1.2/EvaDocs-1.1.2-sources.zip) · [SHA256SUMS.txt](https://github.com/jeronimo701/EvaDocs/releases/download/v1.1.2/SHA256SUMS.txt)
 
 Нужен **Android 8.0 или новее**. Официальный APK устанавливается поверх предыдущей версии с сохранением данных. Приложение не запрашивает разрешение INTERNET и не редактирует исходные документы.
 
